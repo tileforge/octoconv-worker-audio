@@ -1,13 +1,71 @@
-# octoconv-worker-audio
+# 🐙 OctoConv Audio Worker
 
-Audio worker for OctoConv. One process serves one approved manifest over Worker Protocol v2.
+Turn a recording into a transcript or timed captions with whisper.cpp. FFmpeg
+extracts the audio locally, so a video works as input too.
 
-The process reads `AUDIO_PROTOCOL_CORE_URL`, `AUDIO_PROTOCOL_CLIENT_CERT`, `AUDIO_PROTOCOL_CLIENT_KEY`, `AUDIO_PROTOCOL_CLIENT_CA`, `AUDIO_PROTOCOL_WORKER_ID`, and `AUDIO_PROTOCOL_MANIFEST_PATH`. It refuses to start when `DATABASE_URL` or `REDIS_ADDR` is set. `AUDIO_WORKER_CONCURRENCY` must be unset or `1`. Hello and pull advertise one slot, and one conversion runs at a time.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/hero-mobile.svg">
+    <img src="assets/readme/hero.svg" width="100%"
+         alt="Speech in a WAV recording becomes WebVTT captions.">
+  </picture>
+</p>
 
-`schema/manifest-audio-convert.json` is capability `octoconv.convert.audio`. It names the thirty-six pairs: sources mp3, wav, m4a, ogg, mp4, mov, avi, mkv, and webm, each to txt, srt, vtt, and json.
+[Quick start](#quick-start) · [Formats](#formats-and-options) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-audio-convert.json)
 
-`ffmpeg` and `whisper-cli` must be on `PATH`. The model file defaults to `/models/ggml-base.bin`. `AUDIO_MODEL_PATH` overrides that path. `AUDIO_THREADS` overrides the thread count passed to `whisper-cli`. The process applies Landlock and refuses to start when Landlock is unavailable. `AUDIO_SANDBOX_DISABLED=true` is the only switch that runs the engines without the ruleset. The job directory is the only writable path. Read-only paths are `/lib`, `/usr/lib`, `/usr/local/lib`, `/etc/ld.so.cache`, `/proc/cpuinfo`, `/sys/devices/system/cpu/online`, `/sys/devices/system/cpu/possible`, the `ffmpeg`, `ffprobe`, and `whisper-cli` binaries, and the model file. This process does not call `ffprobe`. The outside fixture is `/var/tmp`. A missing binary or a helper exit of 78 is not a denial.
+## Formats and options
 
-On 2026-11-18 the local image `octoconv-audio:confinement-measure` `sha256:9eff16a2e4745b7c780f19957fc9607242b630d2742f15bbfa676229d80f2634`, linux/arm64, OrbStack kernel 7.2.12, ffmpeg 5.1.9-0+deb12u1, whisper.cpp 1.9.1, logged `audio sandbox proven` with a 32078-byte normalized WAV and a 532-byte transcript, and wrote no output for the same bytes outside every grant. Approving the manifest is what sends jobs to this process. The manifest is not approved.
+| Input | Formats |
+|---|---|
+| Audio | MP3, WAV, M4A, OGG |
+| Video | MP4, MOV, AVI, MKV, WebM |
 
-`language` is `auto`, `en`, `ru`, `es`, `fr`, or `de`. An empty language uses `-l auto`. `translate` true adds `-tr`. Any other key fails before either program runs.
+Choose **TXT** for a transcript, **SRT** or **VTT** for subtitles, or
+**JSON** for timed segments. All nine sources support all four targets.
+
+Set `language` to `auto`, `en`, `ru`, `es`, `fr` or `de`. To translate
+speech into English, set `translate` to `true`. For the audio track itself
+use the [AV worker](https://github.com/tileforge/octoconv-worker-av).
+
+## Quick start
+
+In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `audio` to
+`COMPOSE_PROFILES` in `deploy/standalone/.env`. Keep any existing profiles.
+Run `docker compose up -d --build` from `deploy/standalone`. The stack configures
+the worker certificate and manifest. Use a Linux host or VM with Landlock.
+
+Save a short recording as `meeting.wav`. This example detects its language.
+
+From the input directory, submit the job with Bash and curl. Use a client
+key from [Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+
+```bash
+API=http://127.0.0.1:8090
+read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  -F operation=convert -F target=vtt \
+  -F 'opts={"language":"auto"}' \
+  -F file=@meeting.wav
+```
+
+Use the returned `job_id` to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md) with the same key.
+
+**Expected result** — A WebVTT subtitle file. Once the job is `done`, follow the signed
+download link using your installation's trusted CA.
+
+## Run a worker
+
+[Setup and runtime limits](docs/worker.md) cover local builds, manual mTLS
+configuration and the engine dependencies. For a worker on another machine,
+follow [remote enrollment](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/REMOTE.md) with role `audio`.
+
+## Development
+
+Run from the repository root with Go 1.27.3 or later.
+
+```bash
+go build ./...
+go vet ./...
+go test ./...
+```

@@ -31,12 +31,12 @@ version 1. Core must approve it before the worker can receive jobs.
 `/models/ggml-base.bin`. `AUDIO_MODEL_PATH` overrides that path. `AUDIO_THREADS`
 overrides the thread count passed to `whisper-cli`. The process applies Landlock
 and refuses to start when Landlock is unavailable. `AUDIO_SANDBOX_DISABLED=true`
-is the only switch that runs the engines without the ruleset. The job directory is
-the only writable path. Read-only paths are `/lib`, `/usr/lib`, `/usr/local/lib`,
+is the only switch that runs the engines without the ruleset.
+
+The engine gets a write grant for the job directory. Read-only paths are `/lib`, `/usr/lib`, `/usr/local/lib`,
 `/etc/ld.so.cache`, `/proc/cpuinfo`, `/sys/devices/system/cpu/online`,
 `/sys/devices/system/cpu/possible`, the `ffmpeg`, `ffprobe`, and `whisper-cli`
-binaries, and the model file. This process does not call `ffprobe`. The outside
-fixture is `/var/tmp`. A missing binary or a helper exit of 78 is not a denial.
+binaries, and the model file. This process does not call `ffprobe`.
 
 On 2026-11-18 the local image `octoconv-audio:confinement-measure`
 `sha256:9eff16a2e4745b7c780f19957fc9607242b630d2742f15bbfa676229d80f2634`,
@@ -45,6 +45,12 @@ logged `audio sandbox proven` with a 32078-byte normalized WAV and a 532-byte
 transcript, and wrote no output for the same bytes outside every grant.
 
 ## Manual configuration
+
+The worker account needs write access to `/var/tmp` for the startup
+sandbox check. The worker creates a test directory there before connecting
+to Core. On Landlock ABI 1 and 2, the kernel cannot restrict file
+truncation. Use filesystem permissions to protect files outside the job
+directory from modification by the worker account.
 
 Run the commands below from the `octoconv-worker-audio` root with Go 1.27.3 or later.
 Use one approved worker UUID and one matching manifest per process.

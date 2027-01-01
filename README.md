@@ -1,7 +1,7 @@
 # 🐙 OctoConv Audio Worker
 
-Turn a recording into a transcript or timed captions with whisper.cpp. FFmpeg
-extracts the audio locally, so a video works as input too.
+Turn a recording into a transcript or timed captions with whisper.cpp. To extract
+the audio track from a video, use the [AV worker](https://github.com/tileforge/octoconv-worker-av).
 
 <p align="center">
   <picture>
@@ -11,7 +11,51 @@ extracts the audio locally, so a video works as input too.
   </picture>
 </p>
 
-[Quick start](#quick-start) · [Formats](#formats-and-options) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-audio-convert.json)
+[Quick start](#quick-start) · [Formats](#formats-and-options) ·
+[Worker setup](docs/worker.md) · [Manifest](schema/manifest-audio-convert.json)
+
+## Quick start
+
+**Run the worker** on a Linux host or VM with Landlock.
+From the root of a fresh [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, run
+
+```sh
+./octoconv install --profiles audio
+```
+
+For an existing installation, add `audio` to `COMPOSE_PROFILES` in
+`deploy/standalone/.env`. Keep the existing profiles and settings, then run
+`docker compose up -d --build` from `deploy/standalone`.
+
+**Transcribe a WAV file.** Save a short voice recording as
+`meeting.wav`. The worker uses FFmpeg to prepare the audio and detects
+the language locally.
+
+From the input directory, use Bash, curl and a
+[client key](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+
+```bash
+API=http://127.0.0.1:8090
+read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  -F operation=convert -F target=vtt \
+  -F 'opts={"language":"auto"}' \
+  -F file=@meeting.wav
+```
+
+Enter the `job_id` from the response to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md).
+
+```bash
+read -r -p 'Job ID ' JOB_ID
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs/$JOB_ID" -H @-
+```
+
+Repeat the status request while the job is `queued` or `active`. If it
+fails, check `error_code`. When the status is `done`, open `download_url`
+to get WebVTT captions with a start and end time for each cue.
+Verify signed downloads with the [installation CA](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access). Send the API key only to Core.
 
 ## Formats and options
 
@@ -24,35 +68,11 @@ Choose **TXT** for a transcript, **SRT** or **VTT** for subtitles, or
 **JSON** for timed segments. All nine sources support all four targets.
 
 Set `language` to `auto`, `en`, `ru`, `es`, `fr` or `de`. To translate
-speech into English, set `translate` to `true`. For the audio track itself
-use the [AV worker](https://github.com/tileforge/octoconv-worker-av).
+speech into English, set `translate` to `true`.
 
-## Quick start
-
-In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `audio` to
-`COMPOSE_PROFILES` in `deploy/standalone/.env`. Keep any existing profiles.
-Run `docker compose up -d --build` from `deploy/standalone`. The stack configures
-the worker certificate and manifest. Use a Linux host or VM with Landlock.
-
-Save a short recording as `meeting.wav`. This example detects its language.
-
-From the input directory, submit the job with Bash and curl. Use a client
-key from [Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
-
-```bash
-API=http://127.0.0.1:8090
-read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
-printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
-  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
-  -F operation=convert -F target=vtt \
-  -F 'opts={"language":"auto"}' \
-  -F file=@meeting.wav
-```
-
-Use the returned `job_id` to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md) with the same key.
-
-**Expected result** — A WebVTT subtitle file. Once the job is `done`, follow the signed
-download link using your installation's trusted CA.
+Submit one recording per job. The worker accepts files up to 100 MiB
+and requires a readable model file. See [runtime requirements](docs/worker.md#runtime-requirements)
+for the model path and thread settings.
 
 ## Run a worker
 
@@ -89,3 +109,7 @@ go build ./...
 go vet ./...
 go test ./...
 ```
+
+## License
+
+This repository does not specify a project license.
